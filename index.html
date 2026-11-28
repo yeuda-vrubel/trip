@@ -217,7 +217,7 @@ bdi{unicode-bidi:isolate}
 <div id="toast" class="toast"></div>
 <script>
 const ARTIFACT_URL = "";
-const APP_VERSION = "18";
+const APP_VERSION = "19";
 /* ==== הגדרות Firebase: מדביקים כאן את ה-config מהקונסולה ==== */
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDQB51Y5dZM3oTwTpslygRIBtxPuxVWhDU",
@@ -393,8 +393,16 @@ function untilTxt(ms){ return ms>=FOREVER-864e5 ? 'ללא הגבלת זמן' : '
 function fmtDT(ms){ try{ return new Date(ms).toLocaleString('he-IL',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'}); }catch(e){ return ''; } }
 function acceptInvite(code, exp){
   if(isMaster()) { toast('את/ה כבר המארגן הראשי'); return; }
-  lsSet('creatorCode',code); lsSet('creatorExp',String(exp)); lsSet('isMaster','0');
+  lsSet('creatorCode',code); lsSet('creatorExp',String(exp)); lsSet('isMaster','0'); lsSet('inviteRevoked','');
   setTimeout(()=>toast(exp>Date.now()?'קיבלת הרשאה ליצור טיולים, '+untilTxt(exp):'ההרשאה הזו כבר פגה'),300);
+}
+async function checkMyInvite(){
+  if(isMaster() || !creatorCode() || !db.getInvite) return;
+  const r=await db.getInvite(creatorCode());
+  if(r && r.exp<=Date.now()){
+    lsSet('creatorCode',''); lsSet('creatorExp',''); lsSet('inviteRevoked','1'); render();
+    toast('ההרשאה שלך ליצור טיולים בוטלה');
+  } else if(r){ lsSet('creatorExp',String(r.exp)); render(); }
 }
 function myInvites(){ try{ return JSON.parse(lsGet('myInvites')||'[]'); }catch(e){ return []; } }
 function setMyInvites(a){ lsSet('myInvites',JSON.stringify(a)); }
@@ -445,6 +453,7 @@ async function revokeInvite(code){
 }
 function adminPanel(){
   if(!isMaster()) {
+    if(!creatorCode() && lsGet('inviteRevoked')==='1') return `<div class="banner">ההרשאה שלך ליצור טיולים בוטלה על ידי המארגן. הטיולים הקיימים שלך ממשיכים לעבוד.</div>`;
     if(creatorCode()) { const exp=creatorExp(); return `<div class="banner ${exp>Date.now()?'info':''}">${exp>Date.now()?'יש לך הרשאה ליצור טיולים, '+esc(untilTxt(exp)):'ההרשאה שלך ליצור טיולים פגה. כדי ליצור טיול חדש בקשו הרשאה חדשה מהמארגן.'}</div>`; }
     return '';
   }
@@ -1263,15 +1272,20 @@ async function makeDb(){
   const collection=path=>{ const c=F.collection(fs,path); return {
     onSnapshot:(n,er)=>F.onSnapshot(c,{includeMetadataChanges:true},s=>n({docs:s.docs.map(wrap), metadata:{fromCache:s.metadata.fromCache}}),e=>er&&er(code(e))) }; };
   const createTrip=async(id,data,cc)=>{ const b=F.writeBatch(fs); b.set(F.doc(fs,'trips/'+id),data); b.set(F.doc(fs,'creators/'+id),{code:cc}); try{ await b.commit(); }catch(e){ throw code(e); } };
-  const writeInvite=(inv,d)=>F.setDoc(F.doc(fs,'invites/'+inv),{master:d.master, name:d.name, expiresAt:F.Timestamp.fromMillis(d.expiresAt)}).catch(e=>{ throw code(e); });
-  const checkMaster=async(m)=>{ try{ await F.setDoc(F.doc(fs,'invites/chk'+inviteCode()),{master:m,name:'check',expiresAt:F.Timestamp.fromMillis(Date.now()-1000)}); return true; }catch(e){ return false; } };
-  return {doc, collection, createTrip, writeInvite, checkMaster};
+  // The master code goes only into adminops/{code} (never readable); the invite itself holds just name + expiry.
+  const writeInvite=async(inv,d)=>{ const b=F.writeBatch(fs);
+    b.set(F.doc(fs,'adminops/'+inv),{master:d.master, at:Date.now()});
+    b.set(F.doc(fs,'invites/'+inv),{name:d.name, expiresAt:F.Timestamp.fromMillis(d.expiresAt)});
+    try{ await b.commit(); }catch(e){ throw code(e); } };
+  const checkMaster=async(m)=>{ try{ await F.setDoc(F.doc(fs,'adminops/chk'+inviteCode()),{master:m, at:Date.now()}); return true; }catch(e){ return false; } };
+  const getInvite=async(inv)=>{ try{ const s=await F.getDoc(F.doc(fs,'invites/'+inv)); return s.exists()? {exp:s.data().expiresAt.toMillis()} : null; }catch(e){ return undefined; } };
+  return {doc, collection, createTrip, writeInvite, checkMaster, getInvite};
 }
 render();
 (async()=>{
   if(!FIREBASE_CONFIG.apiKey || !FIREBASE_CONFIG.projectId){ S.noDb=true; S.noDbMsg='האפליקציה עוד לא מחוברת למאגר נתונים. צריך להדביק את הגדרות Firebase בקובץ.'; render(); return; }
   try{ db=await makeDb(); }catch(e){ console.error(e); S.noDb=true; render(); return; }
-  subscribeTrips(); loadRates(); loadContacts();
+  subscribeTrips(); loadRates(); loadContacts(); checkMyInvite();
   window.addEventListener('hashchange', route);
   route();
 })();
