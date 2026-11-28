@@ -1207,7 +1207,9 @@ document.addEventListener('click', async e=>{
     if(await confirmDialog('למחוק את הטיסה?', `${[f.airline,f.number].filter(Boolean).join(' ')} ${f.from||''}→${f.to||''}, ${fDate(f.date)}`.trim())){ if(await saveFlights((S.trip.flights||[]).filter(x=>x.id!==f.id))) toast('הטיסה נמחקה'); } }
   else if(act==='revoke'){ const inv=myInvites().find(x=>x.code===a.dataset.code); if(await confirmDialog('לבטל את ההרשאה?', `${inv?inv.name:''} לא יוכל/תוכל יותר ליצור טיולים חדשים.`, 'כן, לבטל')) revokeInvite(a.dataset.code); }
   else if(act==='excel'){ a.disabled=true; exportExcel().catch(err=>{ console.error(err); toast('יצירת הדוח נכשלה, נסו שוב'); }).finally(()=>{ a.disabled=false; }); }
-  else if(act==='forgetInvite'){ setMyInvites(myInvites().filter(x=>x.code!==a.dataset.code)); render(); toast('ההרשאה נמחקה מהרשימה'); }
+  else if(act==='forgetInvite'){ const inv=myInvites().find(x=>x.code===a.dataset.code);
+    if(inv){ try{ await db.writeInvite(inv.code,{master:creatorCode(),expiresAt:Math.min(inv.exp,Date.now()-1000),name:inv.name}); }catch(err){ toast('לא הצלחתי לעדכן את Firebase. בדקו שהכללים עודכנו.'); return; } }
+    setMyInvites(myInvites().filter(x=>x.code!==a.dataset.code)); render(); toast('ההרשאה נמחקה'); }
   else if(act==='forgetTrip'){ const id=S.tripId; if(id) removeMyTrip(id); }
   else if(act==='tab'){ e.preventDefault(); S.tab=a.dataset.tab; render(); window.scrollTo(0,0); }
   else if(act==='setMe'){ lsSet('me-'+S.tripId, a.dataset.id); render(); }
