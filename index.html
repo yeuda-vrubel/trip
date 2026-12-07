@@ -217,7 +217,7 @@ bdi{unicode-bidi:isolate}
 <div id="toast" class="toast"></div>
 <script>
 const ARTIFACT_URL = "";
-const APP_VERSION = "19";
+const APP_VERSION = "20";
 /* ==== הגדרות Firebase: מדביקים כאן את ה-config מהקונסולה ==== */
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDQB51Y5dZM3oTwTpslygRIBtxPuxVWhDU",
@@ -772,6 +772,17 @@ function flightForm(f){
     if(await saveFlights(list)){ closeModal(); toast(isNew?'הטיסה נוספה':'נשמר'); } else ev.target.disabled=false;
   };
 }
+async function readQr(file){
+  const bmp=await new Promise((res,rej)=>{ const u=URL.createObjectURL(file), im=new Image(); im.onload=()=>{ URL.revokeObjectURL(u); res(im); }; im.onerror=rej; im.src=u; });
+  if('BarcodeDetector' in window){ try{ const d=new BarcodeDetector({formats:['qr_code']}); const r=await d.detect(bmp); if(r&&r[0]&&r[0].rawValue) return r[0].rawValue; }catch(e){} }
+  if(!window.jsQR) await new Promise((res,rej)=>{ const sc=document.createElement('script'); sc.src='https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js'; sc.onload=res; sc.onerror=rej; document.head.appendChild(sc); });
+  for(const maxSide of [1200,800,1800]){
+    const k=Math.min(1,maxSide/Math.max(bmp.width,bmp.height)); const c=document.createElement('canvas'); c.width=Math.round(bmp.width*k); c.height=Math.round(bmp.height*k);
+    const x=c.getContext('2d',{willReadFrequently:true}); x.drawImage(bmp,0,0,c.width,c.height);
+    const r=window.jsQR(x.getImageData(0,0,c.width,c.height).data,c.width,c.height,{inversionAttempts:'attemptBoth'}); if(r&&r.data) return r.data;
+  }
+  return '';
+}
 function payForm(x){
   const t=S.trip, to=t.participants.find(p=>p.id===x.to)||{}, from=t.participants.find(p=>p.id===x.from)||{};
   const amt=x.amt.toFixed(2).replace(/\.00$/,'');
@@ -785,10 +796,22 @@ function payForm(x){
     <a class="btn wa" style="width:100%;padding:14px" target="_blank" rel="noopener" href="${esc(waLink(from.phone,remind))}">שליחת תזכורת ל${esc(from.name||'')} בוואטסאפ</a>
     ${canWrite?`<div class="field" style="margin-top:20px"><label for="payLinkInp" class="lbl">קישור לקבלת תשלום של ${esc(to.name||'')} (לא חובה)</label>
       <div class="row"><input class="inp" id="payLinkInp" inputmode="url" placeholder="קישור אישי מפייבוקס, ביט או PayPal" value="${esc(link)}" style="direction:ltr;text-align:left;flex:1"><button type="button" class="btn sm dark" id="paySave">שמירה</button></div>
+      <label for="qrInp" class="btn sm" style="margin-top:8px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/></svg> העלאת קוד QR של ביט</label>
+      <input type="file" id="qrInp" accept="image/*" class="sr" tabindex="-1">
+      <div class="hint">בביט פותחים את קוד ה-QR האישי, שומרים צילום מסך, ובוחרים אותו כאן. האפליקציה תוציא ממנו את הקישור.</div>
       <div class="hint">מדביקים קישור תשלום אישי, אם יש. מאז כל מי שצריך לשלם ל${esc(to.name||'')} יקבל כפתור תשלום ישיר.</div><div class="err" id="payErr"></div></div>`:''}
     <div class="actions"><button class="btn" id="payClose">סגירה</button></div>`);
   el.querySelector('#payClose').onclick=closeModal;
   el.querySelectorAll('[data-copy]').forEach(b=>b.onclick=async()=>{ try{ await navigator.clipboard.writeText(b.dataset.copy); toast('הועתק'); }catch(e){ toast(b.dataset.copy); } });
+  const qr=el.querySelector('#qrInp');
+  if(qr) qr.onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return;
+    const err=el.querySelector('#payErr'); err.textContent='קורא את הקוד…';
+    try{ const txt=await readQr(f);
+      if(!txt){ err.textContent='לא מצאתי קוד QR בתמונה. נסו צילום מסך ברור יותר של הקוד.'; return; }
+      const url=(txt.match(/https?:\/\/\S+/i)||[])[0];
+      if(!url){ err.textContent='בקוד יש טקסט ולא קישור: '+txt.slice(0,60); return; }
+      el.querySelector('#payLinkInp').value=url.replace(/^http:/i,'https:'); err.textContent=''; toast('הקישור נמצא. לוחצים "שמירה"');
+    }catch(x){ console.error(x); err.textContent='לא הצלחתי לקרוא את התמונה.'; } };
   const save=el.querySelector('#paySave');
   if(save) save.onclick=async()=>{
     const v=el.querySelector('#payLinkInp').value.trim();
