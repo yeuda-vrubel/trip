@@ -217,7 +217,7 @@ bdi{unicode-bidi:isolate}
 <div id="toast" class="toast"></div>
 <script>
 const ARTIFACT_URL = "";
-const APP_VERSION = "24";
+const APP_VERSION = "25";
 /* ==== הגדרות Firebase: מדביקים כאן את ה-config מהקונסולה ==== */
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDQB51Y5dZM3oTwTpslygRIBtxPuxVWhDU",
@@ -267,9 +267,15 @@ function tryGate(phone){
   const d=waPhone(phone); if(d.length<9) return 'הקלידו מספר טלפון מלא';
   const p=(S.trip?.participants||[]).find(x=>x.phone && waPhone(x.phone)===d);
   if(!p) return 'המספר הזה לא מופיע ברשימת המשתתפים של הטיול. אם זה טעות, בקשו ממי שפתח את הטיול להוסיף אתכם.';
-  lsSet('pass-'+S.tripId, p.id); lsSet('me-'+S.tripId, p.id); addMyTrip(S.tripId, S.trip.name); return '';
+  lsSet('pass-'+S.tripId, p.id); lsSet('me-'+S.tripId, p.id); lsSet('myPhone', d); addMyTrip(S.tripId, S.trip.name); return '';
 }
-function getMe(){ const v=lsGet('me-'+S.tripId); return (S.trip?.participants||[]).some(p=>p.id===v) ? v : null; }
+function getMe(){
+  const P=S.trip?.participants||[], v=lsGet('me-'+S.tripId);
+  if(P.some(p=>p.id===v)) return v;
+  const ph=lsGet('myPhone'); if(ph){ const p=P.find(p=>p.phone && waPhone(p.phone)===ph); if(p){ lsSet('me-'+S.tripId,p.id); return p.id; } }
+  return null;
+}
+function setMe(id){ lsSet('me-'+S.tripId,id); const p=(S.trip?.participants||[]).find(p=>p.id===id); if(p&&p.phone) lsSet('myPhone',waPhone(p.phone)); }
 function tripLink(id){ const base = ARTIFACT_URL || (location.href.split('#')[0]); return base + '#trip-' + id; }
 function waPhone(p){ let d=String(p||'').replace(/[^\d+]/g,''); if(d.startsWith('+')) d=d.slice(1); else if(d.startsWith('00')) d=d.slice(2); else if(d.startsWith('0')) d='972'+d.slice(1); return d.replace(/\D/g,''); }
 function waLink(phone, text){ const ph=waPhone(phone); return 'https://wa.me/'+(ph||'')+'?text='+encodeURIComponent(text); }
@@ -896,6 +902,11 @@ function tabSettings(){
     <div class="muted">מטבע לחישוב: ${esc(curName(t.base))} (${esc(t.base)})</div>
     <div class="muted">${t.participants.length} משתתפים: ${t.participants.map(p=>esc(p.name)).join(', ')}</div>
   </div>
+  <div class="sec-h"><h3>מי אני בטיול הזה</h3></div>
+  <div class="card" style="padding:16px">
+    <div class="ppl">${t.participants.map(p=>`<button class="pchip ${getMe()===p.id?'on':''}" data-act="setMe" data-id="${esc(p.id)}">${avatar(p.id)}${esc(p.name)}</button>`).join('')}</div>
+    <div class="hint">לפי זה האפליקציה מסמנת "(אני)" בסיכום, מציגה את "החלק שלי", ובוחרת אותך כברירת מחדל כשמוסיפים הוצאה. נשמר רק בטלפון הזה.</div>
+  </div>
   <div class="sec-h"><h3>קופה משותפת</h3></div>
   <div class="card" style="padding:16px">
     <label style="display:flex;gap:10px;align-items:center;font-weight:600;margin-bottom:6px"><input type="checkbox" id="potOn" ${t.pot?'checked':''} ${canWrite?'':'disabled'} style="width:22px;height:22px"> הטיול עובד עם קופה משותפת</label>
@@ -1263,9 +1274,8 @@ function expenseForm(exp){
       let rcptFailed=false;
       if(R.img){ try{ await rcptRef(t.id,id).set({img:R.img, at:Date.now()}); }catch(err){ console.error(err); rcptFailed=true; if(!(exp&&exp.hasReceipt)) delete body.hasReceipt; } }
       await expRef(t.id,id).set(body);
-      if(rcptFailed){ if(!me) lsSet('me-'+t.id, st.payer); closeModal(); toast('ההוצאה נשמרה, אבל החשבונית לא. צריך לעדכן את הכללים ב-Firebase.'); return; }
+      if(rcptFailed){ closeModal(); toast('ההוצאה נשמרה, אבל החשבונית לא. צריך לעדכן את הכללים ב-Firebase.'); return; }
       if(R.img===null && exp && exp.hasReceipt){ rcptRef(t.id,id).delete().catch(()=>{}); }
-      if(!me) lsSet('me-'+t.id, st.payer);
       closeModal(); toast(exp?'עודכן':'ההוצאה נוספה');
     }catch(e){ ev.target.disabled=false; onWriteError(e); }
   };
@@ -1321,7 +1331,7 @@ document.addEventListener('click', async e=>{
     setMyInvites(myInvites().filter(x=>x.code!==a.dataset.code)); render(); toast('ההרשאה נמחקה'); }
   else if(act==='forgetTrip'){ const id=S.tripId; if(id) removeMyTrip(id); }
   else if(act==='tab'){ e.preventDefault(); S.tab=a.dataset.tab; render(); window.scrollTo(0,0); }
-  else if(act==='setMe'){ lsSet('me-'+S.tripId, a.dataset.id); render(); }
+  else if(act==='setMe'){ setMe(a.dataset.id); render(); toast('מעכשיו את/ה '+pName(a.dataset.id)); }
   else if(act==='addExp') expenseForm(null);
   else if(act==='editExp'){ const x=S.expenses.find(x=>x.id===a.dataset.id); if(x) expenseForm(x); }
   else if(act==='showExp'){ const x=S.expenses.find(x=>x.id===a.dataset.id); if(x) expenseDetails(x); }
