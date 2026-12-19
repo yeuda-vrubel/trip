@@ -217,7 +217,7 @@ bdi{unicode-bidi:isolate}
 <div id="toast" class="toast"></div>
 <script>
 const ARTIFACT_URL = "";
-const APP_VERSION = "25";
+const APP_VERSION = "26";
 /* ==== הגדרות Firebase: מדביקים כאן את ה-config מהקונסולה ==== */
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDQB51Y5dZM3oTwTpslygRIBtxPuxVWhDU",
@@ -993,6 +993,10 @@ function closeModal(){ $('#modal-root').innerHTML=''; }
 
 function tripForm(existing){
   const used = existing ? new Set(S.expenses.flatMap(e=>[e.payer,e.to,...(e.splitAmong||[])])) : new Set();
+  // someone who paid or received money can't vanish; someone only in splits can be removed from them
+  const paidBy = id => S.expenses.filter(e=>e.payer===id || e.to===id);
+  const splitIn = id => S.expenses.filter(e=>e.kind!=='transfer' && (e.splitAmong||[]).includes(id) && e.payer!==id);
+  const removed = new Set();
   const st = existing ? JSON.parse(JSON.stringify({name:existing.name,base:existing.base,participants:existing.participants}))
     : {name:'',base:'ILS',participants:[{id:rid('p'),name:'',phone:''}]};
   const el=openModal(`<h3>${existing?'עריכת הטיול':'טיול חדש'}</h3>
@@ -1016,10 +1020,18 @@ function tripForm(existing){
   const draw=()=>{ rows.innerHTML=st.participants.map((p,i)=>`<div class="prow">
       <input class="inp" data-i="${i}" data-f="name" placeholder="שם" value="${esc(p.name)}" style="flex:1.2">
       <input class="inp" data-i="${i}" data-f="phone" placeholder="050-0000000" inputmode="tel" value="${esc(p.phone)}" style="flex:1;direction:ltr;text-align:left">
-      <button class="x" type="button" data-rm="${i}" ${used.has(p.id)?'disabled title="יש לו הוצאות"':''}>✕</button></div>`).join(''); };
+      <button class="x" type="button" data-rm="${i}" aria-label="הסרת משתתף">✕</button></div>`).join(''); };
   draw();
   rows.addEventListener('input',e=>{ const i=e.target.dataset.i; if(i!=null) st.participants[i][e.target.dataset.f]=e.target.value; });
-  rows.addEventListener('click',e=>{ const i=e.target.dataset.rm; if(i!=null && !e.target.disabled){ st.participants.splice(+i,1); draw(); } });
+  rows.addEventListener('click',async e=>{ const b=e.target.closest('[data-rm]'); if(!b) return; const i=+b.dataset.rm, p=st.participants[i]; if(!p) return;
+    if(existing && used.has(p.id)){
+      const paid=paidBy(p.id);
+      if(paid.length){ await confirmDialog(`אי אפשר להסיר את ${p.name||'המשתתף'}`, `${p.name||'הוא'} שילם/ה או קיבל/ה כסף ב־${paid.length===1?'הוצאה אחת':paid.length+' הוצאות'}. קודם מוחקים אותן או משנים מי שילם, ואז אפשר להסיר.`, 'הבנתי'); return; }
+      const sp=splitIn(p.id);
+      if(sp.length && !(await confirmDialog(`להסיר את ${p.name||'המשתתף'}?`, `${p.name||'הוא'} יוסר/תוסר מחלוקת ${sp.length===1?'הוצאה אחת':sp.length+' הוצאות'}, והחלק שלו יתחלק בין שאר המשתתפים באותן הוצאות.`, 'כן, להסיר'))) return;
+      removed.add(p.id);
+    }
+    st.participants.splice(i,1); draw(); });
   el.querySelector('#addP').onclick=()=>{ st.participants.push({id:rid('p'),name:'',phone:''}); draw(); rows.querySelector('.prow:last-child input').focus(); };
   const addPeople=(list)=>{
     let added=0;
@@ -1087,7 +1099,7 @@ function tripForm(existing){
   el.querySelector('#tCancel').onclick=closeModal;
   el.querySelector('#tSave').onclick=async(ev)=>{
     const name=el.querySelector('#tName').value.trim(), base='ILS';
-    const parts=st.participants.map(p=>({id:p.id,name:p.name.trim(),phone:p.phone.trim(),...(p.payLink?{payLink:p.payLink}:{})})).filter(p=>p.name || used.has(p.id));
+    const parts=st.participants.map(p=>({id:p.id,name:p.name.trim(),phone:p.phone.trim(),...(p.payLink?{payLink:p.payLink}:{})})).filter(p=>p.name || (used.has(p.id) && !removed.has(p.id)));
     const err=el.querySelector('#tErr');
     if(!name) return err.textContent='תנו לטיול שם';
     if(parts.length<2) return err.textContent='צריך לפחות שני משתתפים';
@@ -1096,8 +1108,13 @@ function tripForm(existing){
     try{
       if(existing){
         const rates={...(existing.rates||{})}; if(base!==existing.base){ for(const k in rates) delete rates[k]; }
-        await tripRef(existing.id).set({...stripId(existing), name, base, participants:parts, rates});
-        closeModal(); toast('נשמר');
+        // take removed people out of the splits (and flights) before saving the new list
+        for(const e of S.expenses){ if(e.kind==='transfer') continue; const sp=(e.splitAmong||[]); if(!sp.some(id=>removed.has(id))) continue;
+          const keep=sp.filter(id=>!removed.has(id)); const {id:eid,...body}=e;
+          if(keep.length) await expRef(existing.id,eid).set({...body,splitAmong:keep}); }
+        const flights=(existing.flights||[]).map(f=>({...f,who:(f.who||[]).filter(id=>!removed.has(id))}));
+        await tripRef(existing.id).set({...stripId(existing), name, base, participants:parts, rates, ...(existing.flights?{flights}:{})});
+        closeModal(); toast(removed.size?'נשמר, והמשתתפים הוסרו':'נשמר');
       } else {
         const id=secretId();
         lsSet('pass-'+id,'creator');
