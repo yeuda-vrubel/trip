@@ -217,7 +217,7 @@ bdi{unicode-bidi:isolate}
 <div id="toast" class="toast"></div>
 <script>
 const ARTIFACT_URL = "";
-const APP_VERSION = "23";
+const APP_VERSION = "24";
 /* ==== הגדרות Firebase: מדביקים כאן את ה-config מהקונסולה ==== */
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDQB51Y5dZM3oTwTpslygRIBtxPuxVWhDU",
@@ -841,6 +841,7 @@ function payForm(x){
     ${isPotOut?`<div class="hint" style="margin-bottom:14px">מי שמחזיק את הקופה מחזיר ל${esc(to.name||'')} את הסכום, ואז מסמנים "שולם".</div>`
       : isPotIn?`<div class="hint" style="margin-bottom:14px">${group?'':'מפקידים לקופה כמו שסיכמתם, ואז מסמנים "שולם".'}</div>`
       : `<div class="hint" style="margin-bottom:14px">${link?'או: ':''}פותחים את ביט או פייבוקס, בוחרים את ${esc(to.name||'')} לפי מספר הטלפון ומדביקים את הסכום.</div>`}
+    ${canWrite?`<button type="button" class="btn dark" id="payRecord" style="width:100%;padding:14px;margin-bottom:8px">${isPotIn?'רישום הפקדה – כמה הועבר':'העברתי – רישום כמה הועבר'}</button>`:''}
     ${isPotOut?'':`<a class="btn wa" style="width:100%;padding:14px" target="_blank" rel="noopener" href="${esc(waLink(from.phone,remind))}">שליחת תזכורת ל${esc(from.name||'')} בוואטסאפ</a>`}
     ${canWrite&&!isPotIn?`<div class="field" style="margin-top:20px"><label for="payLinkInp" class="lbl">קישור לקבלת תשלום של ${esc(to.name||'')} (לא חובה)</label>
       <div class="row"><input class="inp" id="payLinkInp" inputmode="url" placeholder="קישור אישי מפייבוקס, ביט או PayPal" value="${esc(link)}" style="direction:ltr;text-align:left;flex:1"><button type="button" class="btn sm dark" id="paySave">שמירה</button></div>
@@ -850,6 +851,7 @@ function payForm(x){
       <div class="hint">מדביקים קישור תשלום אישי, אם יש. מאז כל מי שצריך לשלם ל${esc(to.name||'')} יקבל כפתור תשלום ישיר.</div><div class="err" id="payErr"></div></div>`:''}
     <div class="actions"><button class="btn" id="payClose">סגירה</button></div>`);
   el.querySelector('#payClose').onclick=closeModal;
+  const rec=el.querySelector('#payRecord'); if(rec) rec.onclick=async()=>{ if(await recordPayment({...x,title:isPotIn?'הפקדה לקופה':'רישום תשלום'})) closeModal(); };
   el.querySelectorAll('[data-copy]').forEach(b=>b.onclick=async()=>{ try{ await navigator.clipboard.writeText(b.dataset.copy); toast('הועתק'); }catch(e){ toast(b.dataset.copy); } });
   const qr=el.querySelector('#qrInp');
   if(qr) qr.onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return;
@@ -922,19 +924,40 @@ function tabSettings(){
 /* ---------- modals ---------- */
 const PAY_METHODS=[['cash','מזומן'],['bank','העברה בנקאית'],['bit','ביט'],['paybox','פייבוקס'],['other','אחר']];
 const methodName=k=>(PAY_METHODS.find(m=>m[0]===k)||[,''])[1];
-function methodDialog(title, text){
+// Records a payment: how much was actually transferred (editable, default = what's owed) and how.
+function paymentDialog(x){
   return new Promise(resolve=>{
+    const t=S.trip, cur=t.base==='ILS'?'₪':t.base, owed=Math.round(x.amt*100)/100;
     const back=document.createElement('div'); back.className='cfm-back';
-    back.innerHTML=`<div class="cfm" role="dialog" aria-modal="true" aria-labelledby="mdT">
-      <div class="cfm-ico" style="background:var(--teal-soft);color:var(--teal-ink)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg></div>
-      <h4 id="mdT"></h4><p></p>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">${PAY_METHODS.map(([k,l])=>`<button type="button" class="btn" data-m="${k}" style="padding:14px 6px${k==='other'?';grid-column:1/-1':''}">${l}</button>`).join('')}</div>
-      <button type="button" class="btn ghost" data-m="" style="width:100%">ביטול</button></div>`;
-    back.querySelector('h4').textContent=title; back.querySelector('p').textContent=text||'';
+    back.innerHTML=`<div class="cfm" role="dialog" aria-modal="true" aria-labelledby="mdT" style="text-align:right">
+      <h4 id="mdT" style="text-align:center"></h4><p style="text-align:center;margin-bottom:12px"></p>
+      <label for="pdAmt" class="lbl">כמה הועבר בפועל?</label>
+      <div class="row" style="align-items:center;margin-bottom:4px"><input class="inp" id="pdAmt" inputmode="decimal" value="${owed}" style="font-size:24px;font-weight:800;text-align:center;direction:ltr;flex:1"><span style="font-size:20px;font-weight:700">${esc(cur)}</span></div>
+      <div class="hint" id="pdLeft" style="margin:0 0 12px;min-height:18px"></div>
+      <span class="lbl">איך?</span>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">${PAY_METHODS.map(([k,l])=>`<button type="button" class="btn" data-m="${k}" style="padding:13px 6px${k==='other'?';grid-column:1/-1':''}">${l}</button>`).join('')}</div>
+      <div class="err" id="pdErr" style="text-align:center"></div>
+      <button type="button" class="btn ghost" data-x="1" style="width:100%">ביטול</button></div>`;
+    back.querySelector('h4').textContent=x.title||'רישום תשלום';
+    back.querySelector('p').textContent=`${pName(x.from)} ← ${pName(x.to)} · נשאר ${fmtTxt(owed,t.base)}`;
+    const inp=back.querySelector('#pdAmt'), left=back.querySelector('#pdLeft');
+    const num=()=>parseFloat(String(inp.value).replace(/,/g,'.').replace(/[^\d.]/g,''));
+    const upd=()=>{ const v=num(); left.textContent = !(v>0)?'' : v<owed-0.009 ? `יישאר עוד ${fmtTxt(owed-v,t.base)} להעביר` : v>owed+0.009 ? `יותר ממה שנשאר ב־${fmtTxt(v-owed,t.base)}` : 'זה סוגר את החוב'; };
+    inp.addEventListener('input',upd); upd();
     const done=v=>{ back.remove(); resolve(v); };
-    back.addEventListener('click',e=>{ const b=e.target.closest('[data-m]'); if(b) done(b.dataset.m||null); else if(e.target===back) done(null); });
-    document.body.appendChild(back);
+    back.addEventListener('click',e=>{
+      if(e.target.closest('[data-x]') || e.target===back) return done(null);
+      const b=e.target.closest('[data-m]'); if(!b) return;
+      const v=num(); if(!(v>0)){ back.querySelector('#pdErr').textContent='הזינו סכום'; return; }
+      done({amount:Math.round(v*100)/100, method:b.dataset.m}); });
+    document.body.appendChild(back); setTimeout(()=>{ inp.focus(); inp.select(); },50);
   });
+}
+async function recordPayment(x){
+  const r=await paymentDialog(x); if(!r) return false;
+  try{ await expRef(S.tripId,rid('e')).set({kind:'transfer',payer:x.from,to:x.to,amount:r.amount,currency:S.trip.base,date:today(),desc:x.to===POT?'הפקדה לקופה':'החזר',method:r.method,createdAt:Date.now()});
+    toast(`נרשם: ${fmtTxt(r.amount,S.trip.base)} ב${methodName(r.method)}`); return true; }
+  catch(err){ onWriteError(err); return false; }
 }
 function confirmDialog(title, text, okLabel){
   return new Promise(resolve=>{
@@ -1307,10 +1330,7 @@ document.addEventListener('click', async e=>{
   else if(act==='copy'){ const v=$('#linkInp').value; try{ await navigator.clipboard.writeText(v); toast('הקישור הועתק'); }catch(_){ $('#linkInp').select(); toast('סמנו והעתיקו את הקישור'); } }
   else if(act==='markPaid'){
     const x=(S._xs||[])[+a.dataset.i]; if(!x) return;
-    const m=await methodDialog('איך שולם?', `${pName(x.from)} ← ${pName(x.to)}: ${fmtTxt(x.amt,S.trip.base)}`); if(!m) return;
-    a.disabled=true;
-    try{ await expRef(S.tripId,rid('e')).set({kind:'transfer',payer:x.from,to:x.to,amount:x.amt,currency:S.trip.base,date:today(),desc:'החזר',method:m,createdAt:Date.now()}); toast('סומן כשולם ב'+methodName(m)); }
-    catch(err){ a.disabled=false; onWriteError(err); }
+    a.disabled=true; await recordPayment({...x,title:'רישום תשלום'}); a.disabled=false;
   }
   else if(act==='saveRates'){
     const rates={}; let bad=false;
