@@ -217,7 +217,7 @@ bdi{unicode-bidi:isolate}
 <div id="toast" class="toast"></div>
 <script>
 const ARTIFACT_URL = "";
-const APP_VERSION = "28";
+const APP_VERSION = "29";
 /* ==== הגדרות Firebase: מדביקים כאן את ה-config מהקונסולה ==== */
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDQB51Y5dZM3oTwTpslygRIBtxPuxVWhDU",
@@ -733,6 +733,31 @@ function depositForm(){
     catch(e){ ev.target.disabled=false; onWriteError(e); } };
   setTimeout(()=>q('#dAmt').focus(),50);
 }
+function transferForm(){
+  const t=S.trip, P=t.participants, me=getMe(); let from=me||P[0].id, to=(P.find(p=>p.id!==from)||P[0]).id, method='bit';
+  const chipsHtml=(sel)=>P.map(p=>`<button type="button" class="pchip ${sel===p.id?'on':''}" data-v="${esc(p.id)}">${avatar(p.id)}${esc(p.name)}</button>`).join('');
+  const el=openModal(`<h3>העברה ישירה</h3>
+    <div class="hint" style="margin-top:0">רושמים כסף שעבר בין שני משתתפים, גם בלי שיש חוב. החשבון מתעדכן לבד.</div>
+    <div class="amount-box"><div class="row"><label for="tAmt" class="sr">סכום</label><input class="amount-inp" id="tAmt" inputmode="decimal" placeholder="0"><span style="font-size:22px;font-weight:700;align-self:center">${esc(t.base==='ILS'?'₪':t.base)}</span></div></div>
+    <div class="field"><span class="lbl">מי העביר?</span><div class="ppl" id="tFrom">${chipsHtml(from)}</div></div>
+    <div class="field"><span class="lbl">למי?</span><div class="ppl" id="tTo">${chipsHtml(to)}</div></div>
+    <div class="field"><span class="lbl">איך?</span><div class="chips" id="tMethod">${PAY_METHODS.map(([k,l])=>`<button type="button" class="chip ${method===k?'on':''}" data-v="${k}">${l}</button>`).join('')}</div></div>
+    <div class="field"><label for="tDesc" class="lbl">הערה (לא חובה)</label><input class="inp" id="tDesc" maxlength="60" placeholder="למשל: הלוואה לכרטיסים"></div>
+    <div class="field"><label for="tDate" class="lbl">תאריך</label><input class="inp" type="date" id="tDate" value="${today()}"></div>
+    <div class="err" id="tErr"></div>
+    <div class="actions"><button class="btn primary" id="tSave">שמירה</button><button class="btn" id="tCancel">ביטול</button></div>`);
+  const q=x=>el.querySelector(x);
+  const pick=(box,set)=>q(box).onclick=e=>{ const b=e.target.closest('button'); if(!b) return; set(b.dataset.v); q(box).querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); };
+  pick('#tFrom',v=>from=v); pick('#tTo',v=>to=v); pick('#tMethod',v=>method=v);
+  q('#tCancel').onclick=closeModal;
+  q('#tSave').onclick=async ev=>{ const a=parseFloat(String(q('#tAmt').value).replace(/,/g,'.').replace(/[^\d.]/g,''));
+    if(!(a>0)) return q('#tErr').textContent='הזינו סכום';
+    if(from===to) return q('#tErr').textContent='בחרו שני משתתפים שונים';
+    ev.target.disabled=true;
+    try{ await expRef(t.id,rid('e')).set({kind:'transfer',payer:from,to,amount:a,currency:t.base,date:q('#tDate').value||today(),desc:q('#tDesc').value.trim()||'העברה ישירה',method,createdAt:Date.now(),by:getMe()||''}); closeModal(); toast('ההעברה נרשמה'); }
+    catch(e){ ev.target.disabled=false; onWriteError(e); } };
+  setTimeout(()=>q('#tAmt').focus(),50);
+}
 function tabBalance(me,c){
   if(!S.expLoaded) return loading();
   const t=S.trip, xs=settle(settleBal(c)), inShek=t.base==='ILS'?'בשקלים':'ב'+esc(curName(t.base));
@@ -745,7 +770,8 @@ function tabBalance(me,c){
   html+=`<div class="card" style="margin-top:14px"><div class="card-h">${xs.length?`${xs.length===1?'העברה אחת':xs.length+' העברות'} וסגרנו`:'אין העברות'}</div>
     ${xs.length? xs.map((x,i)=>`<div class="xfer"><span class="mid">${esc(pName(x.from))} <span class="arrow">←</span> ${esc(pName(x.to))}</span><b class="amt">${fmt(x.amt,t.base)}</b>
       <button class="btn sm primary" data-act="payInfo" data-i="${i}" style="box-shadow:none">תשלום</button>${canWrite?`<button class="btn sm soft" data-act="markPaid" data-i="${i}">שולם</button>`:''}</div>`).join('')
-      : `<div class="xfer"><span class="mid muted">${S.expenses.length?'כולם מאוזנים, אף אחד לא חייב לאף אחד.':'עוד אין הוצאות לחישוב.'}</span></div>`}</div>`;
+      : `<div class="xfer"><span class="mid muted">${S.expenses.length?'כולם מאוזנים, אף אחד לא חייב לאף אחד.':'עוד אין הוצאות לחישוב.'}</span></div>`}
+    ${canWrite&&t.participants.length>1?`<div style="padding:10px 16px 14px;border-top:1px solid var(--line)"><button class="btn sm" data-act="addTransfer">${ico('plus',16,2.5)} העברה ישירה למשתתף</button></div>`:''}</div>`;
   const byCur={}; S.expenses.filter(e=>e.kind!=='transfer').forEach(e=>{ byCur[e.currency]=(byCur[e.currency]||0)+(Number(e.amount)||0); });
   const curKeys=Object.keys(byCur);
   if(curKeys.length) html+=`<div class="card" style="margin-top:14px;padding-bottom:8px"><div class="card-h">לפי מטבע</div>
@@ -772,7 +798,7 @@ async function exportExcel(){
   const exps=[...S.expenses].sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.createdAt||0)-(b.createdAt||0));
   const rows1=[['תאריך','תיאור','קטגוריה','מי שילם','סכום','מטבע','שער',inBase,'מתחלק בין','חשבונית']];
   for(const e of exps){ const r=rateOf(e.currency);
-    if(e.kind==='transfer') rows1.push([e.date||'','החזר: '+pName(e.payer)+' ← '+pName(e.to)+(e.method?' ('+methodName(e.method)+')':''),'החזר',pName(e.payer),Number(e.amount)||0,e.currency,r||'',r?r2(e.amount*r):'',pName(e.to)]);
+    if(e.kind==='transfer') rows1.push([e.date||'',(e.desc||'החזר')+': '+pName(e.payer)+' ← '+pName(e.to)+(e.method?' ('+methodName(e.method)+')':''),'החזר',pName(e.payer),Number(e.amount)||0,e.currency,r||'',r?r2(e.amount*r):'',pName(e.to)]);
     else rows1.push([e.date||'',e.desc||catName(e.cat),catName(e.cat),pName(e.payer),Number(e.amount)||0,e.currency,r||'',r?r2(e.amount*r):'',(e.splitAmong||[]).length===t.participants.length?'כולם':(e.splitAmong||[]).map(pName).join(', '),e.hasReceipt?'יש':'']); }
   const rows2=[['משתתף','טלפון','שילם','החלק שלו','יתרה','מצב'].concat(c.pot?['הפקיד לקופה']:[])];
   for(const p of t.participants){ const b=r2(c.bal[p.id]); rows2.push([p.name,p.phone||'',r2(c.paid[p.id]),r2(c.share[p.id]),b,b<-0.009?'צריך להביא':b>0.009?'מקבל':'מאוזן'].concat(c.pot?[r2(c.dep[p.id]||0)]:[])); }
@@ -1393,6 +1419,7 @@ document.addEventListener('click', async e=>{
   else if(act==='viewRcpt'){ const id=a.dataset.id; toast('טוען את החשבונית…');
     try{ const d=await rcptRef(S.tripId,id).get(); if(d.exists) openViewer(d.data().img); else toast('החשבונית לא נמצאה'); }catch(err){ toast('לא הצלחתי לטעון את החשבונית'); } }
   else if(act==='addDeposit') depositForm();
+  else if(act==='addTransfer') transferForm();
   else if(act==='closeNew'){ S.whatsNew=null; render(); }
   else if(act==='notifyOn') enableNotify();
   else if(act==='notifyOff'){ lsSet('notify','0'); toast('ההתראות כובו בטלפון הזה'); render(); }
