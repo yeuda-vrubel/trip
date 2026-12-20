@@ -217,7 +217,7 @@ bdi{unicode-bidi:isolate}
 <div id="toast" class="toast"></div>
 <script>
 const ARTIFACT_URL = "";
-const APP_VERSION = "26";
+const APP_VERSION = "27";
 /* ==== הגדרות Firebase: מדביקים כאן את ה-config מהקונסולה ==== */
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDQB51Y5dZM3oTwTpslygRIBtxPuxVWhDU",
@@ -259,7 +259,8 @@ function lsSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
 
 const POT='__pot';
 const potOn=()=>!!(S.trip&&S.trip.pot);
-function pName(id){ if(id===POT) return 'הקופה'; const p=(S.trip?.participants||[]).find(p=>p.id===id); return p ? p.name : 'משתתף שהוסר'; }
+function potHolder(){ const h=S.trip?.potHolder; return h ? (S.trip.participants||[]).find(p=>p.id===h)||null : null; }
+function pName(id){ if(id===POT){ const h=potHolder(); return h?`הקופה (${h.name})`:'הקופה'; } const p=(S.trip?.participants||[]).find(p=>p.id===id); return p ? p.name : 'משתתף שהוסר'; }
 function pIdx(id){ return Math.max(0,(S.trip?.participants||[]).findIndex(p=>p.id===id)); }
 function avatar(id, cls=''){ if(id===POT) return `<span class="av ${cls}" style="background:#FF6B4A"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h16v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 9V6a4 4 0 0 1 8 0v3M10 14h4"/></svg></span>`; const n=pName(id); return `<span class="av ${cls}" style="background:${COLORS[pIdx(id)%COLORS.length]}">${esc((n||'?').trim().charAt(0)||'?')}</span>`; }
 function passed(){ const v=lsGet('pass-'+S.tripId); if(v==='creator') return true; return (S.trip?.participants||[]).some(p=>p.id===v); }
@@ -383,6 +384,8 @@ function compute(){
   }
   return {bal,paid,share,total,missing:[...missing],pot,deposits,fromPot,potLeft:deposits-fromPot,dep,back};
 }
+// When a participant holds the pot, the pot and that person settle as one: money owed to the pot goes to them.
+function settleBal(c){ const h=potHolder(); if(!c.pot||!h||!(POT in c.bal)) return c.bal; const b={...c.bal}; b[h.id]=(b[h.id]||0)+b[POT]; delete b[POT]; return b; }
 function settle(bal){
   const cr=[],db_=[];
   for(const [id,v] of Object.entries(bal)){ const c=Math.round(v*100)/100; if(c>0.009) cr.push({id,v:c}); else if(c<-0.009) db_.push({id,v:-c}); }
@@ -655,7 +658,7 @@ function potCard(c){
   const t=S.trip;
   return `<div class="card" style="margin-top:14px;padding:14px 16px">
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><span class="av lg" style="background:#FF6B4A;color:#14213D"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h16v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 9V6a4 4 0 0 1 8 0v3M10 14h4"/></svg></span>
-      <div style="flex:1"><b style="font-size:16px">הקופה המשותפת</b><div class="muted" style="font-size:13px">הופקד ${fmt(c.deposits,t.base)} · שולם מהקופה ${fmt(c.fromPot,t.base)}</div></div>
+      <div style="flex:1"><b style="font-size:16px">הקופה המשותפת${potHolder()?` <small class="muted" style="font-weight:500">· אצל ${esc(potHolder().name)}</small>`:''}</b><div class="muted" style="font-size:13px">הופקד ${fmt(c.deposits,t.base)} · שולם מהקופה ${fmt(c.fromPot,t.base)}</div></div>
       <div style="text-align:left"><small class="muted" style="font-size:12px">נשאר בקופה</small><div style="font-size:20px;font-weight:800;color:${c.potLeft<-0.009?'#B4361F':'var(--teal-ink)'}">${fmt(c.potLeft,t.base)}</div></div></div>
     <div style="border-top:1px solid var(--line);margin:6px 0 10px;padding-top:6px">
       <div style="font-size:13px;font-weight:600;color:var(--muted);margin:4px 0">כמה כל אחד הפקיד</div>
@@ -688,7 +691,7 @@ function depositForm(){
 }
 function tabBalance(me,c){
   if(!S.expLoaded) return loading();
-  const t=S.trip, xs=settle(c.bal), inShek=t.base==='ILS'?'בשקלים':'ב'+esc(curName(t.base));
+  const t=S.trip, xs=settle(settleBal(c)), inShek=t.base==='ILS'?'בשקלים':'ב'+esc(curName(t.base));
   let html=missingBanner(c);
   const ppl=[...t.participants].sort((a,b)=>c.bal[a.id]-c.bal[b.id]);
   html+=`<div class="sec-h"><h3>סיכום סופי ${inShek}</h3><button class="btn sm" data-act="excel" aria-label="הורדת דוח אקסל"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg> דוח אקסל</button></div><div class="tiles">${ppl.map(p=>{ const b=Math.round(c.bal[p.id]*100)/100;
@@ -719,7 +722,7 @@ function loadXlsx(){
 }
 async function exportExcel(){
   toast('מכין את הדוח…');
-  const X=await loadXlsx(); const t=S.trip, c=compute(), xs=settle(c.bal), r2=n=>Math.round(n*100)/100;
+  const X=await loadXlsx(); const t=S.trip, c=compute(), xs=settle(settleBal(c)), r2=n=>Math.round(n*100)/100;
   const catName=k=>(CATS.find(x=>x[0]===k)||CATS[5])[2];
   const inBase = t.base==='ILS' ? 'סכום בשקלים' : 'סכום ב-'+t.base;
   const exps=[...S.expenses].sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.createdAt||0)-(b.createdAt||0));
@@ -834,21 +837,25 @@ async function readQr(file){
 function payForm(x){
   const t=S.trip, to=x.to===POT?{id:POT,name:'הקופה'}:(t.participants.find(p=>p.id===x.to)||{}), from=x.from===POT?{id:POT,name:'הקופה'}:(t.participants.find(p=>p.id===x.from)||{});
   const amt=x.amt.toFixed(2).replace(/\.00$/,'');
-  const isPotIn=x.to===POT, isPotOut=x.from===POT;
+  const isPotIn=x.to===POT, isPotOut=x.from===POT, holder=potHolder();
+  if(isPotIn && holder) Object.assign(to,{name:pName(POT),phone:holder.phone,payLink:holder.payLink});
+  if(isPotOut && holder) Object.assign(from,{name:pName(POT),phone:holder.phone});
   const link=(to.payLink||'').trim(), group=isPotIn?(t.payboxLink||'').trim():'';
-  const remind = isPotIn
-    ? `היי ${from.name||''}! לפי חשבון הטיול "${t.name}" נשאר לך להפקיד לקופה ${fmtTxt(x.amt,t.base)}.`+(group?`\nאפשר להפקיד כאן: ${group}`:'')+`\nתודה!`
+  const remind = isPotOut
+    ? `היי ${holder?holder.name:''}! מהקופה של "${t.name}" צריך להחזיר ל${to.name||''} ${fmtTxt(x.amt,t.base)}.`+(to.payLink?`\nאפשר לשלם כאן: ${to.payLink}`:to.phone?`\nבביט או בפייבוקס למספר ${to.phone}`:'')+`\nתודה!`
+    : isPotIn
+    ? `היי ${from.name||''}! לפי חשבון הטיול "${t.name}" נשאר לך להפקיד לקופה ${fmtTxt(x.amt,t.base)}.`+(group?`\nאפשר להפקיד כאן: ${group}`:holder&&holder.payLink?`\nאפשר להעביר ל${holder.name} כאן: ${holder.payLink}`:holder&&holder.phone?`\nלהעביר ל${holder.name} בביט או בפייבוקס למספר ${holder.phone}`:'')+`\nתודה!`
     : `היי ${from.name||''}! לפי חשבון הטיול "${t.name}" נשאר לך להעביר ל${to.name||''} ${fmtTxt(x.amt,t.base)}.`+(link?`\nאפשר לשלם כאן: ${link}`:to.phone?`\nבביט או בפייבוקס למספר ${to.phone}`:'')+`\nתודה!`;
   const el=openModal(`<h3>${esc(from.name||'')} משלם/ת ל${esc(to.name||'')}</h3>
     <div class="payrow"><span class="mid"><small>סכום להעברה</small><b>${fmt(x.amt,t.base)}</b></span><button type="button" class="btn sm" data-copy="${esc(amt)}">העתקה</button></div>
     ${to.phone?`<div class="payrow"><span class="mid"><small>הטלפון של ${esc(to.name||'')} (לביט / לפייבוקס)</small><b>${esc(to.phone)}</b></span><button type="button" class="btn sm" data-copy="${esc(to.phone)}">העתקה</button></div>`:''}
     ${link?`<a class="btn primary" style="width:100%;padding:15px;margin:6px 0 4px" target="_blank" rel="noopener" href="${esc(link)}">תשלום בקישור של ${esc(to.name||'')}</a>`:''}
     ${group?`<a class="btn primary" style="width:100%;padding:15px;margin:6px 0 4px" target="_blank" rel="noopener" href="${esc(group)}">הפקדה לקופה בפייבוקס</a>`:''}
-    ${isPotOut?`<div class="hint" style="margin-bottom:14px">מי שמחזיק את הקופה מחזיר ל${esc(to.name||'')} את הסכום, ואז מסמנים "שולם".</div>`
-      : isPotIn?`<div class="hint" style="margin-bottom:14px">${group?'':'מפקידים לקופה כמו שסיכמתם, ואז מסמנים "שולם".'}</div>`
+    ${isPotOut?`<div class="hint" style="margin-bottom:14px">${holder?esc(holder.name)+', שמחזיק/ה את הקופה, מחזיר/ה':'מי שמחזיק את הקופה מחזיר'} ל${esc(to.name||'')} את הסכום, ואז מסמנים "שולם".</div>`
+      : isPotIn?`<div class="hint" style="margin-bottom:14px">${holder?`מעבירים ל${esc(holder.name)}, שמחזיק/ה את הקופה, ואז מסמנים "שולם".`:group?'':'מפקידים לקופה כמו שסיכמתם, ואז מסמנים "שולם".'}</div>`
       : `<div class="hint" style="margin-bottom:14px">${link?'או: ':''}פותחים את ביט או פייבוקס, בוחרים את ${esc(to.name||'')} לפי מספר הטלפון ומדביקים את הסכום.</div>`}
     ${canWrite?`<button type="button" class="btn dark" id="payRecord" style="width:100%;padding:14px;margin-bottom:8px">${isPotIn?'רישום הפקדה – כמה הועבר':'העברתי – רישום כמה הועבר'}</button>`:''}
-    ${isPotOut?'':`<a class="btn wa" style="width:100%;padding:14px" target="_blank" rel="noopener" href="${esc(waLink(from.phone,remind))}">שליחת תזכורת ל${esc(from.name||'')} בוואטסאפ</a>`}
+    ${isPotOut&&!holder?'':`<a class="btn wa" style="width:100%;padding:14px" target="_blank" rel="noopener" href="${esc(waLink(from.phone,remind))}">שליחת תזכורת ל${esc(isPotOut?holder.name:(from.name||''))} בוואטסאפ</a>`}
     ${canWrite&&!isPotIn?`<div class="field" style="margin-top:20px"><label for="payLinkInp" class="lbl">קישור לקבלת תשלום של ${esc(to.name||'')} (לא חובה)</label>
       <div class="row"><input class="inp" id="payLinkInp" inputmode="url" placeholder="קישור אישי מפייבוקס, ביט או PayPal" value="${esc(link)}" style="direction:ltr;text-align:left;flex:1"><button type="button" class="btn sm dark" id="paySave">שמירה</button></div>
       <label for="qrInp" class="btn sm" style="margin-top:8px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/></svg> העלאת קוד QR (ביט / פייבוקס)</label>
@@ -911,6 +918,9 @@ function tabSettings(){
   <div class="card" style="padding:16px">
     <label style="display:flex;gap:10px;align-items:center;font-weight:600;margin-bottom:6px"><input type="checkbox" id="potOn" ${t.pot?'checked':''} ${canWrite?'':'disabled'} style="width:22px;height:22px"> הטיול עובד עם קופה משותפת</label>
     <div class="hint" style="margin:0 0 14px">כולם מפקידים מראש לקופה, ואפשר לרשום הוצאות ש"שולמו מהקופה". בסיכום רואים כמה נשאר בקופה, ומי צריך להשלים או לקבל בחזרה.</div>
+    ${t.pot?`<span class="lbl">מי מחזיק את הקופה?</span>
+    <div class="chips" style="margin-bottom:6px"><button type="button" class="chip ${!potHolder()?'on':''}" data-act="setHolder" data-id="" ${canWrite?'':'disabled'}>אף אחד / קבוצה</button>${t.participants.map(p=>`<button type="button" class="chip ${t.potHolder===p.id?'on':''}" data-act="setHolder" data-id="${esc(p.id)}" ${canWrite?'':'disabled'}>${esc(p.name)}</button>`).join('')}</div>
+    <div class="hint" style="margin:0 0 14px">מי שמחזיק את הקופה מקבל את ההפקדות ומחזיר בסוף את מה שנשאר. בסיכום יופיע "הקופה (${esc(potHolder()?potHolder().name:'…')})", עם הטלפון וקישור התשלום שלו.</div>`:''}
     <label for="pbInp" class="lbl">קישור לקבוצת הפייבוקס של הקופה (לא חובה)</label>
     ${canWrite?`<div class="row"><input class="inp" id="pbInp" inputmode="url" placeholder="https://payboxapp.page.link/…" value="${esc(t.payboxLink||'')}" style="direction:ltr;text-align:left;flex:1"><button type="button" class="btn sm dark" data-act="savePb">שמירה</button></div>
     <label for="pbQr" class="btn sm" style="margin-top:8px">העלאת קוד QR</label><input type="file" id="pbQr" accept="image/*" class="sr" tabindex="-1">`
@@ -1333,6 +1343,7 @@ document.addEventListener('click', async e=>{
   else if(act==='viewRcpt'){ const id=a.dataset.id; toast('טוען את החשבונית…');
     try{ const d=await rcptRef(S.tripId,id).get(); if(d.exists) openViewer(d.data().img); else toast('החשבונית לא נמצאה'); }catch(err){ toast('לא הצלחתי לטעון את החשבונית'); } }
   else if(act==='addDeposit') depositForm();
+  else if(act==='setHolder'){ const v=a.dataset.id||''; try{ await tripRef(S.tripId).update({potHolder:v}); toast(v?'הקופה אצל '+pName(v):'הקופה לא אצל משתתף מסוים'); }catch(err){ onWriteError(err); } }
   else if(act==='savePb'){ const v=$('#pbInp').value.trim();
     if(v && !/^https:\/\/\S+$/i.test(v)){ $('#pbErr').textContent='צריך קישור שמתחיל ב-https://'; return; }
     a.disabled=true; try{ await tripRef(S.tripId).update({payboxLink:v}); toast(v?'הקישור נשמר':'הקישור הוסר'); }catch(err){ a.disabled=false; onWriteError(err); } }
