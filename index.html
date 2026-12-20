@@ -81,10 +81,12 @@ bdi{unicode-bidi:isolate}
 .exp:last-child{border-bottom:0}
 .exp .ico{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;flex:none}
 .exp .mid{flex:1;min-width:0}
-.exp .mid b{display:block;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.exp .mid b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-weight:600;font-size:15px;line-height:1.3;overflow:hidden}
+.exp{gap:10px}
+.exp .ibtn{width:34px;height:34px}
 .exp .mid small{color:var(--muted);font-size:13px}
 .exp .amt{text-align:left;flex:none}
-.exp .amt b{display:block;font-weight:700;font-size:15px}
+.exp .amt b{display:block;font-weight:700;font-size:15px;white-space:nowrap}
 .exp .amt small{color:var(--muted);font-size:12px}
 .fab{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:6;padding:16px 28px;border-radius:999px;font-size:17px;white-space:nowrap}
 .banner{padding:12px 14px;border-radius:14px;background:var(--warn-bg);color:var(--warn);font-size:14px;margin:12px 0}
@@ -102,7 +104,8 @@ bdi{unicode-bidi:isolate}
 .person{display:flex;align-items:center;gap:12px;padding:14px}
 .person .mid{flex:1;min-width:0}
 .person .mid small{display:block;color:var(--muted);font-size:13px}
-.list{display:grid;gap:0;overflow:hidden}
+.list{display:grid;grid-template-columns:minmax(0,1fr);gap:0;overflow:hidden}
+.list > *{min-width:0}
 .list > .person{border-bottom:1px solid var(--line)}
 .list > .person:last-child{border-bottom:0}
 .sec-h{display:flex;align-items:center;justify-content:space-between;margin:22px 4px 10px;gap:10px}
@@ -217,7 +220,7 @@ bdi{unicode-bidi:isolate}
 <div id="toast" class="toast"></div>
 <script>
 const ARTIFACT_URL = "";
-const APP_VERSION = "32";
+const APP_VERSION = "33";
 /* ==== הגדרות Firebase: מדביקים כאן את ה-config מהקונסולה ==== */
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDQB51Y5dZM3oTwTpslygRIBtxPuxVWhDU",
@@ -664,7 +667,7 @@ function expRow(e){
   const conv = (e.currency!==t.base && r) ? `<small>≈ ${fmt(e.amount*r,t.base)}</small>` : (e.currency!==t.base?'<small>אין שער</small>':'');
   if(e.kind==='transfer'){
     return `<div class="exp" data-act="showExp" data-id="${esc(e.id)}"><span class="ico" style="background:#FCF0D2;color:#8A5A00">${ico('transfer')}</span>
-      <span class="mid"><b>${esc(pName(e.payer))} ← ${esc(pName(e.to))}</b><small>${e.to===POT?'הפקדה לקופה':e.payer===POT?'החזר מהקופה':'החזר חוב'}${e.method?' · '+esc(methodName(e.method)):''}</small></span>
+      <span class="mid"><b>${esc(e.payer===POT?'הקופה':pName(e.payer))} ← ${esc(e.to===POT?'הקופה':pName(e.to))}</b><small>${e.to===POT?'הפקדה לקופה':e.payer===POT?'החזר מהקופה':'החזר חוב'}${e.method?' · '+esc(methodName(e.method)):''}</small></span>
       <span class="amt"><b>${fmt(e.amount,e.currency)}</b>${conv}</span>${expBtns(e)}</div>`;
   }
   const cat=CATS.find(c=>c[0]===e.cat)||CATS[5], cs=CAT_STYLE[cat[0]]||CAT_STYLE.other;
