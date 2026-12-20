@@ -217,7 +217,7 @@ bdi{unicode-bidi:isolate}
 <div id="toast" class="toast"></div>
 <script>
 const ARTIFACT_URL = "";
-const APP_VERSION = "29";
+const APP_VERSION = "30";
 /* ==== הגדרות Firebase: מדביקים כאן את ה-config מהקונסולה ==== */
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDQB51Y5dZM3oTwTpslygRIBtxPuxVWhDU",
@@ -762,10 +762,10 @@ function tabBalance(me,c){
   if(!S.expLoaded) return loading();
   const t=S.trip, xs=settle(settleBal(c)), inShek=t.base==='ILS'?'בשקלים':'ב'+esc(curName(t.base));
   let html=missingBanner(c);
-  const ppl=[...t.participants].sort((a,b)=>c.bal[a.id]-c.bal[b.id]);
-  html+=`<div class="sec-h"><h3>סיכום סופי ${inShek}</h3><button class="btn sm" data-act="excel" aria-label="הורדת דוח אקסל"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg> דוח אקסל</button></div><div class="tiles">${ppl.map(p=>{ const b=Math.round(c.bal[p.id]*100)/100;
+  const sb=settleBal(c), hId=c.pot?potHolder()?.id:null; const ppl=[...t.participants].sort((a,b)=>(sb[a.id]||0)-(sb[b.id]||0));
+  html+=`<div class="sec-h"><h3>סיכום סופי ${inShek}</h3><button class="btn sm" data-act="excel" aria-label="הורדת דוח אקסל"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg> דוח אקסל</button></div><div class="tiles">${ppl.map(p=>{ const b=Math.round((sb[p.id]||0)*100)/100;
     const cls=b<-0.009?'neg':b>0.009?'pos':''; const verb=b<-0.009?'צריך/ה להביא':b>0.009?'מקבל/ת':'מאוזן/ת';
-    return `<div class="tile ${cls} ${p.id===me?'me':''}"><span>${esc(p.name)}${p.id===me?' (אני)':''} <em>${verb}</em></span><b>${fmt(Math.abs(b),t.base)}</b></div>`;}).join('')}</div>`;
+    return `<div class="tile ${cls} ${p.id===me?'me':''}"><span>${esc(p.name)}${p.id===me?' (אני)':''} <em>${verb}${p.id===hId?' · כולל מה שבקופה אצלו':''}</em></span><b>${fmt(Math.abs(b),t.base)}</b></div>`;}).join('')}</div>`;
   if(c.pot) html+=potCard(c);
   html+=`<div class="card" style="margin-top:14px"><div class="card-h">${xs.length?`${xs.length===1?'העברה אחת':xs.length+' העברות'} וסגרנו`:'אין העברות'}</div>
     ${xs.length? xs.map((x,i)=>`<div class="xfer"><span class="mid">${esc(pName(x.from))} <span class="arrow">←</span> ${esc(pName(x.to))}</span><b class="amt">${fmt(x.amt,t.base)}</b>
@@ -801,7 +801,7 @@ async function exportExcel(){
     if(e.kind==='transfer') rows1.push([e.date||'',(e.desc||'החזר')+': '+pName(e.payer)+' ← '+pName(e.to)+(e.method?' ('+methodName(e.method)+')':''),'החזר',pName(e.payer),Number(e.amount)||0,e.currency,r||'',r?r2(e.amount*r):'',pName(e.to)]);
     else rows1.push([e.date||'',e.desc||catName(e.cat),catName(e.cat),pName(e.payer),Number(e.amount)||0,e.currency,r||'',r?r2(e.amount*r):'',(e.splitAmong||[]).length===t.participants.length?'כולם':(e.splitAmong||[]).map(pName).join(', '),e.hasReceipt?'יש':'']); }
   const rows2=[['משתתף','טלפון','שילם','החלק שלו','יתרה','מצב'].concat(c.pot?['הפקיד לקופה']:[])];
-  for(const p of t.participants){ const b=r2(c.bal[p.id]); rows2.push([p.name,p.phone||'',r2(c.paid[p.id]),r2(c.share[p.id]),b,b<-0.009?'צריך להביא':b>0.009?'מקבל':'מאוזן'].concat(c.pot?[r2(c.dep[p.id]||0)]:[])); }
+  const sb=settleBal(c); for(const p of t.participants){ const b=r2(sb[p.id]||0); rows2.push([p.name,p.phone||'',r2(c.paid[p.id]),r2(c.share[p.id]),b,b<-0.009?'צריך להביא':b>0.009?'מקבל':'מאוזן'].concat(c.pot?[r2(c.dep[p.id]||0)]:[])); }
   if(c.pot) rows2.push(['הקופה המשותפת','',r2(c.fromPot),'',r2(c.bal[POT]||0),'הופקד '+r2(c.deposits)+' · נשאר '+r2(c.potLeft)]);
   rows2.push([],['סה״כ הוצאות הטיול','',r2(c.total)]);
   const rows3=[['מי משלם','למי',inBase]]; xs.forEach(x=>rows3.push([pName(x.from),pName(x.to),x.amt]));
