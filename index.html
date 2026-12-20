@@ -217,7 +217,7 @@ bdi{unicode-bidi:isolate}
 <div id="toast" class="toast"></div>
 <script>
 const ARTIFACT_URL = "";
-const APP_VERSION = "31";
+const APP_VERSION = "32";
 /* ==== הגדרות Firebase: מדביקים כאן את ה-config מהקונסולה ==== */
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDQB51Y5dZM3oTwTpslygRIBtxPuxVWhDU",
@@ -350,7 +350,7 @@ function openTrip(id){
   unsubExp = expCol(id).onSnapshot(snap=>{
     S.expenses = snap.docs.map(d=>({id:d.id, ...d.data()})); S.expLoaded = true;
     if(!snap.metadata.fromCache){
-      if(prevExp){ const me=getMe(); S.expenses.filter(e=>!prevExp.has(e.id) && e.by!==me && (!e.createdAt || e.createdAt>Date.now()-6e5)).forEach(e=>notify(newTitle(e), newLine(e))); }
+      if(prevExp){ const me=getMe(); S.expenses.filter(e=>!prevExp.has(e.id) && (e.by!==me || lsGet('notifySelf')==='1') && (!e.createdAt || e.createdAt>Date.now()-6e5)).forEach(e=>notify(newTitle(e), newLine(e))); }
       else showWhatsNew();
       prevExp=new Set(S.expenses.map(e=>e.id)); }
     render();
@@ -991,7 +991,8 @@ function tabSettings(){
   </div>
   <div class="sec-h"><h3>התראות</h3></div>
   <div class="card" style="padding:16px">
-    ${notifyOn()?`<div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><span>ההתראות פועלות בטלפון הזה</span><button class="btn sm" data-act="notifyOff">כיבוי</button></div>`
+    ${notifyOn()?`<div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><span>ההתראות פועלות בטלפון הזה</span><button class="btn sm" data-act="notifyOff">כיבוי</button></div>
+      <label style="display:flex;align-items:center;gap:10px;margin-top:12px;cursor:pointer"><input type="checkbox" data-act="notifySelf" ${lsGet('notifySelf')==='1'?'checked':''} style="width:20px;height:20px"> <span>גם על מה שאני מוסיף/ה</span></label>`
       :`<button class="btn dark" data-act="notifyOn" style="width:100%">הפעלת התראות בטלפון</button>`}
     <div class="hint">מקבלים התראה כשמישהו אחר מוסיף הוצאה, תשלום או משתתף, כל עוד האפליקציה פתוחה או רצה ברקע. כשנכנסים לטיול מופיע גם "מה חדש מאז הביקור האחרון".</div>
   </div>
@@ -1432,6 +1433,7 @@ document.addEventListener('click', async e=>{
   else if(act==='addTransfer') transferForm();
   else if(act==='closeNew'){ S.whatsNew=null; render(); }
   else if(act==='notifyOn') enableNotify();
+  else if(act==='notifySelf'){ const on=lsGet('notifySelf')!=='1'; lsSet('notifySelf',on?'1':'0'); toast(on?'תקבל/י התראה גם על מה שאת/ה מוסיף/ה':'התראות רק על מה שאחרים מוסיפים'); render(); }
   else if(act==='notifyOff'){ lsSet('notify','0'); toast('ההתראות כובו בטלפון הזה'); render(); }
   else if(act==='setHolder'){ const v=a.dataset.id||''; try{ await tripRef(S.tripId).update({potHolder:v}); toast(v?'הקופה אצל '+pName(v):'הקופה לא אצל משתתף מסוים'); }catch(err){ onWriteError(err); } }
   else if(act==='savePb'){ const v=$('#pbInp').value.trim();
