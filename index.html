@@ -217,7 +217,7 @@ bdi{unicode-bidi:isolate}
 <div id="toast" class="toast"></div>
 <script>
 const ARTIFACT_URL = "";
-const APP_VERSION = "27";
+const APP_VERSION = "28";
 /* ==== הגדרות Firebase: מדביקים כאן את ה-config מהקונסולה ==== */
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDQB51Y5dZM3oTwTpslygRIBtxPuxVWhDU",
@@ -337,18 +337,61 @@ function openTrip(id){
   S.tripId=id; S.trip=null; S.tripLoaded=false; S.expenses=[]; S.expLoaded=false;
   S.tab = S.pendingTab || 'expenses'; S.pendingTab=null;
   tTrip = setTimeout(()=>{ S.note='לא מצליחים להגיע לנתונים כרגע. ייתכן שהמידע אינו מעודכן.'; render(); }, 10000);
+  let prevPeople=null, prevExp=null;
   unsubTrip = tripRef(id).onSnapshot(d=>{
     S.trip = d.exists ? {id:id, ...d.data()} : null; S.tripLoaded = true;
+    if(S.trip && !d.metadata.hasPendingWrites){ const ids=(S.trip.participants||[]).map(p=>p.id);
+      if(prevPeople) S.trip.participants.filter(p=>!prevPeople.includes(p.id)).forEach(p=>notify('נוסף/ה משתתף/ת', `${p.name} הצטרף/ה ל"${S.trip.name}"`));
+      prevPeople=ids; }
     if(S.trip && passed()) addMyTrip(id, S.trip.name);
     if(!d.metadata.fromCache){ clearTimeout(tTrip); S.note=''; }
     render();
   }, err=>{ clearTimeout(tTrip); S.tripLoaded=true; S.error='לא ניתן לטעון את הטיול.'; render(); });
   unsubExp = expCol(id).onSnapshot(snap=>{
-    S.expenses = snap.docs.map(d=>({id:d.id, ...d.data()})); S.expLoaded = true; render();
+    S.expenses = snap.docs.map(d=>({id:d.id, ...d.data()})); S.expLoaded = true;
+    if(!snap.metadata.fromCache){
+      if(prevExp){ const me=getMe(); S.expenses.filter(e=>!prevExp.has(e.id) && e.by!==me && (!e.createdAt || e.createdAt>Date.now()-6e5)).forEach(e=>notify(newTitle(e), newLine(e))); }
+      else showWhatsNew();
+      prevExp=new Set(S.expenses.map(e=>e.id)); }
+    render();
   }, err=>{ S.expLoaded=true; render(); });
 }
 function closeTrip(){ unsubTrip&&unsubTrip(); unsubExp&&unsubExp(); unsubTrip=unsubExp=null; clearTimeout(tTrip); S.tripId=null; S.trip=null; }
 
+/* ---------- notifications ---------- */
+function newTitle(e){ return e.kind==='transfer' ? (e.to===POT?'הפקדה חדשה לקופה':'תשלום חדש') : 'הוצאה חדשה'; }
+function newLine(e){ const who=e.by?pName(e.by):''; const amt=fmtTxt(Number(e.amount)||0,e.currency);
+  if(e.kind==='transfer') return `${pName(e.payer)} ← ${pName(e.to)}: ${amt}`;
+  return `${e.desc||'הוצאה'} – ${amt}${e.payer?` · שילם/ה ${pName(e.payer)}`:''}${who&&who!==pName(e.payer)?` · נוסף ע״י ${who}`:''}`; }
+function notifyOn(){ try{ return 'Notification' in window && Notification.permission==='granted' && lsGet('notify')!=='0'; }catch(e){ return false; } }
+async function notify(title, body){
+  toast(title+': '+body);
+  if(!notifyOn() || !document.hidden) return;
+  const opts={body, icon:'icon-192.png', badge:'icon-192.png', tag:'trip-'+S.tripId+'-'+Date.now(), data:{url:location.href}};
+  try{ const reg=await navigator.serviceWorker?.getRegistration(); if(reg){ reg.showNotification(title, opts); return; } }catch(e){}
+  try{ new Notification(title, opts); }catch(e){}
+}
+async function enableNotify(){
+  if(!('Notification' in window)) { toast('הדפדפן הזה לא תומך בהתראות'); return; }
+  const p = await Notification.requestPermission();
+  if(p==='granted'){ lsSet('notify','1'); toast('ההתראות הופעלו'); notify('התראות הופעלו','מעכשיו נודיע כשמתווספות הוצאות או משתתפים'); }
+  else toast('לא אושרו התראות. אפשר לאשר בהגדרות האתר בכרום.');
+  render();
+}
+function showWhatsNew(){
+  const key='seen-'+S.tripId, seen=+(lsGet(key)||0), me=getMe(); lsSet(key,String(Date.now()));
+  if(!seen) return;
+  const items=S.expenses.filter(e=>(e.createdAt||0)>seen && e.by!==me).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
+  if(!items.length) return;
+  S.whatsNew=items.slice(-12); S.whatsNewCount=items.length;
+}
+function whatsNewCard(){
+  if(!S.whatsNew||!S.whatsNew.length) return '';
+  return `<div class="card" style="padding:14px 16px;margin-top:16px;border:2px solid var(--coral)">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><b>מה חדש מאז הביקור האחרון · ${S.whatsNewCount}</b><button class="btn sm ghost" data-act="closeNew" aria-label="סגירה">✕</button></div>
+    ${S.whatsNew.map(e=>`<div class="crow" style="padding:6px 0;border-top:1px solid var(--line)"><span>${esc(newTitle(e))}</span><span style="text-align:left;font-size:13px">${esc(newLine(e))}</span></div>`).join('')}
+  </div>`;
+}
 /* ---------- math ---------- */
 function boiRate(cur){ const r=S.boi?.rates?.[cur]; return (S.trip?.base==='ILS' && r>0) ? r : null; }
 function rateKind(cur){ return (S.boi?.kind||{})[cur]||'boi'; }
@@ -587,6 +630,7 @@ function renderTrip(){
     ${readonlyBanner()}
     ${!me?`<div class="card" style="padding:16px;margin-top:16px"><b>מי את/ה בטיול הזה?</b><div class="hint" style="margin-bottom:12px">כך נדע מי משלם כברירת מחדל ונראה לך את החלק שלך.</div>
       <div class="ppl">${t.participants.map(p=>`<button class="pchip" data-act="setMe" data-id="${esc(p.id)}">${avatar(p.id)}${esc(p.name)}</button>`).join('')}</div></div>`:''}
+    ${whatsNewCard()}
     <nav class="tabs">${tabs.map(([k,l])=>`<button class="tab ${S.tab===k?'on':''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</nav>
     ${body}
   </main>
@@ -685,7 +729,7 @@ function depositForm(){
   q('#dSave').onclick=async ev=>{ const a=parseFloat(String(q('#dAmt').value).replace(/,/g,'.').replace(/[^\d.]/g,''));
     if(!(a>0)) return q('#dErr').textContent='הזינו סכום';
     ev.target.disabled=true;
-    try{ await expRef(t.id,rid('e')).set({kind:'transfer',payer:who,to:POT,amount:a,currency:t.base,date:q('#dDate').value||today(),desc:'הפקדה לקופה',method,createdAt:Date.now()}); closeModal(); toast('ההפקדה נרשמה'); }
+    try{ await expRef(t.id,rid('e')).set({kind:'transfer',payer:who,to:POT,amount:a,currency:t.base,date:q('#dDate').value||today(),desc:'הפקדה לקופה',method,createdAt:Date.now(),by:getMe()||''}); closeModal(); toast('ההפקדה נרשמה'); }
     catch(e){ ev.target.disabled=false; onWriteError(e); } };
   setTimeout(()=>q('#dAmt').focus(),50);
 }
@@ -909,6 +953,12 @@ function tabSettings(){
     <div class="muted">מטבע לחישוב: ${esc(curName(t.base))} (${esc(t.base)})</div>
     <div class="muted">${t.participants.length} משתתפים: ${t.participants.map(p=>esc(p.name)).join(', ')}</div>
   </div>
+  <div class="sec-h"><h3>התראות</h3></div>
+  <div class="card" style="padding:16px">
+    ${notifyOn()?`<div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><span>ההתראות פועלות בטלפון הזה</span><button class="btn sm" data-act="notifyOff">כיבוי</button></div>`
+      :`<button class="btn dark" data-act="notifyOn" style="width:100%">הפעלת התראות בטלפון</button>`}
+    <div class="hint">מקבלים התראה כשמישהו אחר מוסיף הוצאה, תשלום או משתתף, כל עוד האפליקציה פתוחה או רצה ברקע. כשנכנסים לטיול מופיע גם "מה חדש מאז הביקור האחרון".</div>
+  </div>
   <div class="sec-h"><h3>מי אני בטיול הזה</h3></div>
   <div class="card" style="padding:16px">
     <div class="ppl">${t.participants.map(p=>`<button class="pchip ${getMe()===p.id?'on':''}" data-act="setMe" data-id="${esc(p.id)}">${avatar(p.id)}${esc(p.name)}</button>`).join('')}</div>
@@ -976,7 +1026,7 @@ function paymentDialog(x){
 }
 async function recordPayment(x){
   const r=await paymentDialog(x); if(!r) return false;
-  try{ await expRef(S.tripId,rid('e')).set({kind:'transfer',payer:x.from,to:x.to,amount:r.amount,currency:S.trip.base,date:today(),desc:x.to===POT?'הפקדה לקופה':'החזר',method:r.method,createdAt:Date.now()});
+  try{ await expRef(S.tripId,rid('e')).set({kind:'transfer',payer:x.from,to:x.to,amount:r.amount,currency:S.trip.base,date:today(),desc:x.to===POT?'הפקדה לקופה':'החזר',method:r.method,createdAt:Date.now(),by:getMe()||''});
     toast(`נרשם: ${fmtTxt(r.amount,S.trip.base)} ב${methodName(r.method)}`); return true; }
   catch(err){ onWriteError(err); return false; }
 }
@@ -1295,7 +1345,7 @@ function expenseForm(exp){
       const body = isTransfer
         ? {kind:'transfer', payer:st.payer, to:st.to, amount:a, currency:st.currency, date, desc, ...(st.method?{method:st.method}:{})}
         : {desc, amount:a, currency:st.currency, payer:st.payer, cat:st.cat, splitAmong:st.splitAmong, date};
-      body.createdAt = exp?.createdAt || Date.now(); body.updatedAt = Date.now();
+      body.createdAt = exp?.createdAt || Date.now(); body.updatedAt = Date.now(); body.by = exp?.by || getMe() || '';
       const id = exp ? exp.id : rid('e');
       if(!isTransfer){ const keep = R.img===undefined ? !!(exp&&exp.hasReceipt) : !!R.img; if(keep) body.hasReceipt=true; }
       let rcptFailed=false;
@@ -1343,6 +1393,9 @@ document.addEventListener('click', async e=>{
   else if(act==='viewRcpt'){ const id=a.dataset.id; toast('טוען את החשבונית…');
     try{ const d=await rcptRef(S.tripId,id).get(); if(d.exists) openViewer(d.data().img); else toast('החשבונית לא נמצאה'); }catch(err){ toast('לא הצלחתי לטעון את החשבונית'); } }
   else if(act==='addDeposit') depositForm();
+  else if(act==='closeNew'){ S.whatsNew=null; render(); }
+  else if(act==='notifyOn') enableNotify();
+  else if(act==='notifyOff'){ lsSet('notify','0'); toast('ההתראות כובו בטלפון הזה'); render(); }
   else if(act==='setHolder'){ const v=a.dataset.id||''; try{ await tripRef(S.tripId).update({potHolder:v}); toast(v?'הקופה אצל '+pName(v):'הקופה לא אצל משתתף מסוים'); }catch(err){ onWriteError(err); } }
   else if(act==='savePb'){ const v=$('#pbInp').value.trim();
     if(v && !/^https:\/\/\S+$/i.test(v)){ $('#pbErr').textContent='צריך קישור שמתחיל ב-https://'; return; }
