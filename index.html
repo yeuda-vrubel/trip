@@ -217,7 +217,7 @@ bdi{unicode-bidi:isolate}
 <div id="toast" class="toast"></div>
 <script>
 const ARTIFACT_URL = "";
-const APP_VERSION = "30";
+const APP_VERSION = "31";
 /* ==== הגדרות Firebase: מדביקים כאן את ה-config מהקונסולה ==== */
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDQB51Y5dZM3oTwTpslygRIBtxPuxVWhDU",
@@ -341,7 +341,7 @@ function openTrip(id){
   unsubTrip = tripRef(id).onSnapshot(d=>{
     S.trip = d.exists ? {id:id, ...d.data()} : null; S.tripLoaded = true;
     if(S.trip && !d.metadata.hasPendingWrites){ const ids=(S.trip.participants||[]).map(p=>p.id);
-      if(prevPeople) S.trip.participants.filter(p=>!prevPeople.includes(p.id)).forEach(p=>notify('נוסף/ה משתתף/ת', `${p.name} הצטרף/ה ל"${S.trip.name}"`));
+      if(prevPeople) S.trip.participants.filter(p=>!prevPeople.includes(p.id)).forEach(p=>notify('משתתף/ת חדש/ה', `${p.name} נוסף/ה לטיול${p.phone?' · '+p.phone:''}`));
       prevPeople=ids; }
     if(S.trip && passed()) addMyTrip(id, S.trip.name);
     if(!d.metadata.fromCache){ clearTimeout(tTrip); S.note=''; }
@@ -359,15 +359,25 @@ function openTrip(id){
 function closeTrip(){ unsubTrip&&unsubTrip(); unsubExp&&unsubExp(); unsubTrip=unsubExp=null; clearTimeout(tTrip); S.tripId=null; S.trip=null; }
 
 /* ---------- notifications ---------- */
-function newTitle(e){ return e.kind==='transfer' ? (e.to===POT?'הפקדה חדשה לקופה':'תשלום חדש') : 'הוצאה חדשה'; }
-function newLine(e){ const who=e.by?pName(e.by):''; const amt=fmtTxt(Number(e.amount)||0,e.currency);
-  if(e.kind==='transfer') return `${pName(e.payer)} ← ${pName(e.to)}: ${amt}`;
-  return `${e.desc||'הוצאה'} – ${amt}${e.payer?` · שילם/ה ${pName(e.payer)}`:''}${who&&who!==pName(e.payer)?` · נוסף ע״י ${who}`:''}`; }
+function newTitle(e){ const who=e.by?pName(e.by):'';
+  if(e.kind==='transfer') return (who?who+' רשם/ה ':'')+(e.to===POT?'הפקדה לקופה':'העברה');
+  return (who?who+' הוסיף/ה ':'')+'הוצאה חדשה'; }
+function newLine(e){ const amt=fmtTxt(Number(e.amount)||0,e.currency), t=S.trip, me=getMe();
+  if(e.kind==='transfer') return `${pName(e.payer)} ← ${pName(e.to)}: ${amt}${e.desc&&!['החזר','הפקדה לקופה','העברה ישירה'].includes(e.desc)?' · '+e.desc:''}`;
+  const cat=CATS.find(c=>c[0]===e.cat)||CATS[5];
+  const among=(e.splitAmong||[]).filter(id=>(t?.participants||[]).some(p=>p.id===id));
+  const lines=[`${cat[1]} ${e.desc||cat[2]} – ${amt}`];
+  if(e.payer) lines.push(`שילם/ה: ${pName(e.payer)}`);
+  if(among.length) lines.push(`מתחלק בין: ${among.length===(t.participants||[]).length?'כולם ('+among.length+')':among.map(pName).join(', ')}`);
+  if(me && among.includes(me)){ const r=rateOf(e.currency); if(r) lines.push(`החלק שלך: ${fmtTxt((Number(e.amount)||0)*r/among.length,t.base)}`); }
+  return lines.join('\n'); }
 function notifyOn(){ try{ return 'Notification' in window && Notification.permission==='granted' && lsGet('notify')!=='0'; }catch(e){ return false; } }
 async function notify(title, body){
-  toast(title+': '+body);
-  if(!notifyOn() || !document.hidden) return;
-  const opts={body, icon:'icon-192.png', badge:'icon-192.png', tag:'trip-'+S.tripId+'-'+Date.now(), data:{url:location.href}};
+  if(!document.hidden) toast(title+': '+body.split('\n')[0]);
+  if(!notifyOn()) return;
+  const tripName=S.trip?.name?`✈️ ${S.trip.name}`:'חשבון טיול';
+  title=tripName+' · '+title;
+  const opts={body, icon:'icon-192.png', badge:'icon-192.png', tag:'trip-'+S.tripId+'-'+Date.now(), renotify:true, vibrate:[120,60,120], data:{url:location.href}};
   try{ const reg=await navigator.serviceWorker?.getRegistration(); if(reg){ reg.showNotification(title, opts); return; } }catch(e){}
   try{ new Notification(title, opts); }catch(e){}
 }
@@ -389,7 +399,7 @@ function whatsNewCard(){
   if(!S.whatsNew||!S.whatsNew.length) return '';
   return `<div class="card" style="padding:14px 16px;margin-top:16px;border:2px solid var(--coral)">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><b>מה חדש מאז הביקור האחרון · ${S.whatsNewCount}</b><button class="btn sm ghost" data-act="closeNew" aria-label="סגירה">✕</button></div>
-    ${S.whatsNew.map(e=>`<div class="crow" style="padding:6px 0;border-top:1px solid var(--line)"><span>${esc(newTitle(e))}</span><span style="text-align:left;font-size:13px">${esc(newLine(e))}</span></div>`).join('')}
+    ${S.whatsNew.map(e=>`<div class="crow" style="padding:6px 0;border-top:1px solid var(--line)"><span>${esc(newTitle(e))}</span><span style="text-align:left;font-size:13px;white-space:pre-line">${esc(newLine(e))}</span></div>`).join('')}
   </div>`;
 }
 /* ---------- math ---------- */
