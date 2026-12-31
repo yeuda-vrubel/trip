@@ -220,7 +220,7 @@ bdi{unicode-bidi:isolate}
 <div id="toast" class="toast"></div>
 <script>
 const ARTIFACT_URL = "";
-const APP_VERSION = "33";
+const APP_VERSION = "34";
 /* ==== הגדרות Firebase: מדביקים כאן את ה-config מהקונסולה ==== */
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDQB51Y5dZM3oTwTpslygRIBtxPuxVWhDU",
@@ -406,8 +406,16 @@ function whatsNewCard(){
   </div>`;
 }
 /* ---------- math ---------- */
-function boiRate(cur){ const r=S.boi?.rates?.[cur]; return (S.trip?.base==='ILS' && r>0) ? r : null; }
-function rateKind(cur){ return (S.boi?.kind||{})[cur]||'boi'; }
+function rateMode(){ return S.trip?.rateMode||'live'; }
+function liveRate(cur){ const r=S.live?.rates?.[cur]; return r>0?r:null; }
+function boiRate(cur){ if(S.trip?.base!=='ILS') return null; if(rateMode()==='live'){ const l=liveRate(cur); if(l) return l; } const r=S.boi?.rates?.[cur]; return r>0 ? r : null; }
+function rateKind(cur){ if(rateMode()==='live' && liveRate(cur)) return 'live'; return (S.boi?.kind||{})[cur]||'boi'; }
+function liveTime(){ if(!S.live?.time) return ''; return new Date(S.live.time).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'}); }
+async function loadLive(){
+  try{ const j=await getJson('https://api.coinbase.com/v2/exchange-rates?currency=ILS'); const rates={};
+    for(const [k,v] of Object.entries(j?.data?.rates||{})){ const n=Number(v); if(n>0 && /^[A-Z]{3}$/.test(k)) rates[k]=1/n; }
+    if(rates.USD){ S.live={rates,time:Date.now()}; render(); } }catch(e){}
+}
 function rateSrc(cur){ const t=S.trip; if(!t||cur===t.base) return 'base'; const m=Number((t.rates||{})[cur]); if(m>0) return 'manual'; return boiRate(cur)?rateKind(cur):null; }
 function rateOf(cur){ const t=S.trip; if(!t) return null; if(cur===t.base) return 1; const r=Number((t.rates||{})[cur]); if(r>0) return r; return boiRate(cur); }
 function boiDate(){ const d=S.boi?.date; if(!d) return ''; try{ const [y,m,dd]=d.split('-'); return dd+'/'+m+'/'+y; }catch(e){ return d; } }
@@ -628,8 +636,8 @@ function renderTrip(){
   else body=tabSettings();
   const usedCurs=[...new Set(S.expenses.map(e=>e.currency))].filter(x=>x!==t.base && boiRate(x));
   const rateCurs=(usedCurs.length?usedCurs:['USD','EUR']).filter(x=>boiRate(x)).slice(0,3);
-  const rateLine = S.boi && t.base==='ILS' && rateCurs.length
-    ? `<div class="tear"></div><div class="ticket-foot"><span style="color:var(--teal)">${ico('bank',16)}</span><span>שער היום · ${rateCurs.map(x=>`<bdi>${esc(x)} ${+boiRate(x).toFixed(3)}</bdi>`).join(' · ')}</span></div>` : '';
+  const rateLine = (S.boi||S.live) && t.base==='ILS' && rateCurs.length
+    ? `<div class="tear"></div><div class="ticket-foot"><span style="color:var(--teal)">${ico('bank',16)}</span><span>${rateMode()==='live'&&S.live?`שער רציף ${liveTime()}`:'שער יציג'} · ${rateCurs.map(x=>`<bdi>${esc(x)} ${+boiRate(x).toFixed(3)}</bdi>`).join(' · ')}</span></div>` : '';
   const ticket = `<section class="ticket">
     <div class="ticket-row">
       <div><small>סה״כ הטיול</small><b>${S.expLoaded?fmt(c.total,t.base):'…'}</b></div>
@@ -1020,10 +1028,13 @@ function tabSettings(){
   </div>
   <div class="sec-h"><h3>שערי המרה</h3></div>
   <div class="card" style="padding:16px">
-    <div class="hint" style="margin-top:0;margin-bottom:12px">${S.boi&&t.base==='ILS'?`משתמשים אוטומטית בשער היציג של בנק ישראל, ולמטבעות שבנק ישראל לא מפרסם בשער האירופי היומי (ECB). אפשר לכתוב שער אחר כדי לעקוף אותו, למשל השער שקיבלתם בצ'יינג'. השאירו ריק כדי לחזור לשער האוטומטי.`:`כמה ${esc(curName(t.base))} שווה יחידה אחת מכל מטבע.`}</div>
+    ${t.base==='ILS'?`<span class="lbl">איזה שער להשתמש?</span><div class="chips" style="margin-bottom:10px">
+      <button type="button" class="chip ${rateMode()==='live'?'on':''}" data-act="setRateMode" data-v="live" ${canWrite?'':'disabled'}>רציף – כמו בגוגל</button>
+      <button type="button" class="chip ${rateMode()==='boi'?'on':''}" data-act="setRateMode" data-v="boi" ${canWrite?'':'disabled'}>יציג – בנק ישראל</button></div>`:''}
+    <div class="hint" style="margin-top:0;margin-bottom:12px">${(S.boi||S.live)&&t.base==='ILS'?(rateMode()==='live'?`השער הרציף מתעדכן כל כמה דקות, כמו בגוגל, ולכן הסכומים בשקלים יכולים לזוז מעט. רוצים לנעול שער? כותבים אותו כאן.`:`השער היציג של בנק ישראל מתעדכן פעם ביום, בצהריים. למטבעות שבנק ישראל לא מפרסם משתמשים בשער האירופי (ECB).`)+` אפשר לכתוב שער אחר כדי לעקוף, ולהשאיר ריק כדי לחזור לשער האוטומטי.`:`כמה ${esc(curName(t.base))} שווה יחידה אחת מכל מטבע.`}</div>
     ${curs.length? curs.map(c=>{ const b=boiRate(c); const m=(t.rates||{})[c];
       return `<div class="prow"><span style="width:110px;flex:none">1 ${esc(c)} =</span>
-      <input class="inp" inputmode="decimal" data-rate="${esc(c)}" value="${esc(m??'')}" placeholder="${b?esc(String(+b.toFixed(5)))+(rateKind(c)==='boi'?' (יציג)':' (ECB)'):'חובה להזין שער'}" ${canWrite?'':'disabled'} style="direction:ltr;text-align:left">
+      <input class="inp" inputmode="decimal" data-rate="${esc(c)}" value="${esc(m??'')}" placeholder="${b?esc(String(+b.toFixed(5)))+({boi:' (יציג)',live:' (רציף)'}[rateKind(c)]||' (ECB)'):'חובה להזין שער'}" ${canWrite?'':'disabled'} style="direction:ltr;text-align:left">
       <span style="flex:none">${esc(t.base)}</span></div>`;}).join('') : '<div class="muted">אין עדיין הוצאות במטבע אחר.</div>'}
     ${canWrite?`<div class="prow" style="margin-top:12px"><select class="inp" id="newRateCur"><option value="">+ הוספת מטבע…</option>${CURRENCIES.filter(c=>c[0]!==t.base&&!curs.includes(c[0])).map(c=>`<option value="${c[0]}">${c[0]} – ${esc(c[1])}</option>`).join('')}</select></div>
     ${curs.length?`<button class="btn primary" style="width:100%;margin-top:6px" data-act="saveRates">שמירת שערים</button>`:''}`:''}
@@ -1434,6 +1445,7 @@ document.addEventListener('click', async e=>{
     try{ const d=await rcptRef(S.tripId,id).get(); if(d.exists) openViewer(d.data().img); else toast('החשבונית לא נמצאה'); }catch(err){ toast('לא הצלחתי לטעון את החשבונית'); } }
   else if(act==='addDeposit') depositForm();
   else if(act==='addTransfer') transferForm();
+  else if(act==='setRateMode'){ const v=a.dataset.v; try{ await tripRef(S.tripId).update({rateMode:v}); toast(v==='live'?'עכשיו לפי השער הרציף':'עכשיו לפי השער היציג'); if(v==='live') loadLive(); }catch(err){ onWriteError(err); } }
   else if(act==='closeNew'){ S.whatsNew=null; render(); }
   else if(act==='notifyOn') enableNotify();
   else if(act==='notifySelf'){ const on=lsGet('notifySelf')!=='1'; lsSet('notifySelf',on?'1':'0'); toast(on?'תקבל/י התראה גם על מה שאת/ה מוסיף/ה':'התראות רק על מה שאחרים מוסיפים'); render(); }
@@ -1534,7 +1546,7 @@ render();
 (async()=>{
   if(!FIREBASE_CONFIG.apiKey || !FIREBASE_CONFIG.projectId){ S.noDb=true; S.noDbMsg='האפליקציה עוד לא מחוברת למאגר נתונים. צריך להדביק את הגדרות Firebase בקובץ.'; render(); return; }
   try{ db=await makeDb(); }catch(e){ console.error(e); S.noDb=true; render(); return; }
-  subscribeTrips(); loadRates(); loadContacts(); checkMyInvite();
+  subscribeTrips(); loadRates(); loadLive(); setInterval(()=>{ if(!document.hidden) loadLive(); },180000); document.addEventListener('visibilitychange',()=>{ if(!document.hidden && Date.now()-(S.live?.time||0)>60000) loadLive(); }); loadContacts(); checkMyInvite();
   window.addEventListener('hashchange', route);
   route();
 })();
